@@ -9,7 +9,7 @@ class StableChordEditor {
     LAST_PROJECT: "lastProject",
     DARK_MODE: "darkMode",
     PROJECT_ORDER: "projectOrder",
-    LAST_BAND_ID: "lastBandId"
+    LAST_BAND_ID: "lastBandId",
   };
 
   // --- AUTH LOGIK ---
@@ -122,6 +122,8 @@ class StableChordEditor {
     this.editor = document.getElementById(editorId);
     this.editMode = "chord";
     this.isEditMode = false;
+    this.isColorMode = false;
+    this.activeVocalColor = "p"; // Lila som standard
     this.draggedChord = null;
     this.scrollInterval = null;
     this.scrollSpeed = 0.2;
@@ -132,7 +134,6 @@ class StableChordEditor {
     this.loadedProjectName = null;
 
     this.btnExitSetlist = document.getElementById("btn-exit-setlist");
-    // Avsluta Gig-läge
     // Avsluta Gig-läge
     if (this.btnExitSetlist) {
       this.btnExitSetlist.addEventListener("click", () => {
@@ -302,12 +303,10 @@ class StableChordEditor {
     this.btnOpenSectionsModal = document.getElementById(
       "btn-open-sections-modal"
     );
-    // Ändra dessa rader i selectElements():
     this.btnOpenBackupModal = document.getElementById("btn-open-backup-modal");
     this.btnOpenBandModal = document.getElementById("btn-open-band-modal");
     this.loginStatusDot = document.getElementById("login-status-dot");
 
-    // Leta upp Modaler och ändra till detta:
     this.backupModal = document.getElementById("backup-modal");
     this.backupModalClose = document.getElementById("backup-modal-close");
     this.bandModal = document.getElementById("band-modal");
@@ -377,6 +376,12 @@ class StableChordEditor {
     this.dropIndicator.id = "drop-indicator";
     document.body.appendChild(this.dropIndicator);
     this.floatingLiveBtn = document.getElementById("floating-live-btn");
+
+    // -- NYA RÖSTFÄRGNINGEN --
+    this.floatingColorBtn = document.getElementById("floating-color-btn");
+    this.vocalColorPalette = document.getElementById("vocal-color-palette");
+    this.btnColorDone = document.getElementById("btn-color-done");
+
     // -- NYA EDIT-LÄGET --
     this.btnMainEditToggle = document.getElementById("btn-main-edit-toggle");
     this.floatingToolbar = document.getElementById("floating-edit-toolbar");
@@ -410,7 +415,7 @@ class StableChordEditor {
             this.loginStatusDot.classList.add("online");
             this.loginStatusDot.title = "Online (" + user.displayName + ")";
           }
-          //olla om användaren tillhör ett band, SEDAN hämtar vi låtarna!
+          // Kolla om användaren tillhör ett band, SEDAN hämtar vi låtarna!
           this.checkUserBand(user.uid).then(() => {
             this.fetchSongsFromCloud();
           });
@@ -450,9 +455,11 @@ class StableChordEditor {
     this.editor.addEventListener(
       "touchend",
       (e) => {
+        // Pausa sid-swipe när färgläget är aktivt
+        if (this.isColorMode) return;
+
         // Spärra navigering om vi är i Edit-läge
         if (this.isEditMode) {
-          // Om användaren faktiskt svepte (inte bara nuddade skärmen)
           const diffX = e.changedTouches[0].screenX - touchStartX;
           if (Math.abs(diffX) > 50) {
             this.showCustomAlert("Please exit Edit Mode first!");
@@ -517,17 +524,14 @@ class StableChordEditor {
       localStorage.getItem(StableChordEditor.STORAGE_KEYS.DARK_MODE) ===
       "enabled";
 
-    // Moderna och snygga ikoner som matchar resten av appen!
     const sunIcon = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="icon-medium"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-2.659l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" /></svg>`;
     const moonIcon = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="icon-medium"><path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" /></svg>`;
 
     if (isDarkMode) {
       document.body.classList.add("dark-mode");
-      // Om mörkt läge är på, visa solen för att kunna byta tillbaka
       if (this.btnToggleDarkMode) this.btnToggleDarkMode.innerHTML = sunIcon;
     } else {
       document.body.classList.remove("dark-mode");
-      // Om ljust läge är på, visa månen
       if (this.btnToggleDarkMode) this.btnToggleDarkMode.innerHTML = moonIcon;
     }
   }
@@ -551,7 +555,12 @@ class StableChordEditor {
   }
 
   toggleEditMode() {
-    // NYTT: Om Live-läget (scroll) är igång, stäng av det först!
+    // Stäng färgläget om det är igång
+    if (!this.isEditMode && this.isColorMode) {
+      this.toggleColorMode(false);
+    }
+
+    // Om Live-läget (scroll) är igång, stäng av det först!
     if (
       !this.isEditMode &&
       document.body.classList.contains("scroll-mode-active")
@@ -579,8 +588,6 @@ class StableChordEditor {
       if (secMenu) secMenu.classList.add("is-hidden");
 
       // Lås redigeringen
-      this.editor;
-      // Lås redigeringen
       this.editor
         .querySelectorAll(
           ".block-content, .block-badge, .song-header-title, .song-header-author"
@@ -592,7 +599,6 @@ class StableChordEditor {
       let titleEl = this.editor.querySelector(".song-header-title");
       let authorEl = this.editor.querySelector(".song-header-author");
 
-      // Failsafe: Om webbläsaren raderat klasserna, ta barn 1 och 2 i blocket!
       if (!titleEl && headerBlock && headerBlock.children.length > 0) {
         titleEl = headerBlock.children[0];
       }
@@ -619,6 +625,32 @@ class StableChordEditor {
     }
   }
 
+  // --- RÖSTFÄRGNING (TAP-TO-COLOR) ---
+  toggleColorMode(enter) {
+    if (enter) {
+      if (this.isEditMode) this.toggleEditMode();
+      if (document.body.classList.contains("scroll-mode-active")) {
+        this.toggleScrollMode(false);
+      }
+      this.isColorMode = true;
+      document.body.classList.add("color-mode-active");
+      if (this.vocalColorPalette) {
+        this.vocalColorPalette.classList.remove("is-hidden");
+      }
+    } else {
+      this.isColorMode = false;
+      document.body.classList.remove("color-mode-active");
+      if (this.vocalColorPalette) {
+        this.vocalColorPalette.classList.add("is-hidden");
+      }
+
+      // Spara automatiskt till lokalt minne + bandets Firestore
+      if (this.titleInput.value) {
+        this.saveProject(this.titleInput.value);
+      }
+    }
+  }
+
   // --- LÄGG TILL ETT CONTAINER-BLOCK ---
   addBlock(type, contentHTML = "<br>", autoFocus = true) {
     const block = document.createElement("div");
@@ -638,30 +670,26 @@ class StableChordEditor {
     const controls = document.createElement("div");
     controls.className = "block-controls";
     controls.contentEditable = "false";
-    // Flytta UPP
+
     const btnUp = document.createElement("button");
     btnUp.className = "block-control-btn";
     btnUp.innerHTML = "↑";
     btnUp.onclick = () => this.moveBlock(block, -1);
 
-    // Flytta NER
     const btnDown = document.createElement("button");
     btnDown.className = "block-control-btn";
     btnDown.innerHTML = "↓";
     btnDown.onclick = () => this.moveBlock(block, 1);
 
-    // KOPIERA Sektionen
     const btnCopy = document.createElement("button");
     btnCopy.className = "block-control-btn";
     btnCopy.innerHTML = "⧉";
     btnCopy.onclick = () => {
-      // Kopierar det exakta innehållet i blocket (inkl ackord)
       const currentContent = block.querySelector(".block-content").innerHTML;
       const newBlock = this.addBlock(type, currentContent);
-      block.after(newBlock); // Lägg inkopian direkt under!
+      block.after(newBlock);
     };
 
-    // RADERA Sektionen
     const btnDel = document.createElement("button");
     btnDel.className = "block-control-btn delete-btn";
     btnDel.innerHTML = "✕";
@@ -682,9 +710,7 @@ class StableChordEditor {
     content.contentEditable = this.isEditMode ? "true" : "false";
     content.innerHTML = contentHTML;
 
-    // --- NYTT: VÄCK UPP SPÖK-ACKORD OCH MARKÖRER ---
-    // När vi laddar från minnet eller kopierar ett block förloras event-lyssnarna.
-    // Vi letar upp alla "döda" ackord och byter ut dem mot nya, fungerande!
+    // --- VÄCK UPP SPÖK-ACKORD OCH MARKÖRER ---
     content.querySelectorAll(".chord").forEach((chordEl) => {
       const chordName = chordEl.dataset.chord;
       if (chordName) {
@@ -693,7 +719,6 @@ class StableChordEditor {
       }
     });
 
-    // Reparera dubbelklick (radera) på sektionsmarkörer också
     content.querySelectorAll(".section-marker").forEach((markerEl) => {
       markerEl.addEventListener("dblclick", (e) => {
         if (this.editMode !== "chord" || !this.isEditMode) return;
@@ -702,15 +727,12 @@ class StableChordEditor {
         this.recordHistoryDebounced();
       });
     });
-    // ------------------------------------------------
 
     block.appendChild(headerRow);
     block.appendChild(content);
 
-    // Placera blocket i editorn
     this.editor.appendChild(block);
 
-    // Fokusera och stäng menyn (om vi inte bygger en hel låt i bakgrunden)
     if (this.isEditMode && autoFocus) content.focus();
     const secMenu = document.getElementById("section-type-toolbar");
     if (secMenu) secMenu.classList.add("is-hidden");
@@ -721,10 +743,8 @@ class StableChordEditor {
   // --- FLYTTA LOGIK ---
   moveBlock(block, direction) {
     if (direction === -1 && block.previousElementSibling) {
-      // Flytta upp (före föregående block)
       block.parentNode.insertBefore(block, block.previousElementSibling);
     } else if (direction === 1 && block.nextElementSibling) {
-      // Flytta ner (efter nästa block)
       block.parentNode.insertBefore(block.nextElementSibling, block);
     }
   }
@@ -784,12 +804,9 @@ class StableChordEditor {
       if (isOpening) {
         this.floatingToolbar.classList.add("is-hidden");
       } else {
-        // --- NÄR MENYN STÄNGS ---
         if (this.isEditMode) {
           this.floatingToolbar.classList.remove("is-hidden");
         }
-
-        // NYTT: Tvinga metronomen att stanna!
         this.stopMetronome();
       }
     };
@@ -838,13 +855,6 @@ class StableChordEditor {
     this.titleInput.addEventListener("input", () => this.updateEditorHeader());
     this.authorInput.addEventListener("input", () => this.updateEditorHeader());
 
-    // ... resten av din kod fortsätter här ...
-
-    this.btnShowHelp.addEventListener("click", () => {
-      toggleMenu();
-      window.open("https://gobonkers65.github.io/ProChorder/help", "_blank");
-    });
-
     this.scrollSpeedSlider.addEventListener("input", (e) => {
       this.setScrollSpeed(e.target.value);
       this.updateDurationFromSpeed();
@@ -890,12 +900,12 @@ class StableChordEditor {
     let bpmTimeout;
 
     const startBpmChange = (delta) => {
-      updateBpm(delta); // Ändra direkt vid första klicket
+      updateBpm(delta);
       bpmTimeout = setTimeout(() => {
         bpmInterval = setInterval(() => {
           updateBpm(delta);
-        }, 200); // Snabbspolning: 5 gånger per sekund
-      }, 400); // Vänta lite så ett vanligt klick inte triggar snabbspolningen
+        }, 200);
+      }, 400);
     };
 
     const stopBpmChange = () => {
@@ -903,14 +913,12 @@ class StableChordEditor {
       clearInterval(bpmInterval);
     };
 
-    // Koppla funktionerna till knapparna för både mus och touch-skärmar
     const addHoldEvents = (btn, delta) => {
       if (!btn) return;
       btn.addEventListener("mousedown", () => startBpmChange(delta));
       btn.addEventListener("mouseup", stopBpmChange);
       btn.addEventListener("mouseleave", stopBpmChange);
 
-      // Spärrar mobiler från att dubbelklicka/markera och kör hold istället
       btn.addEventListener(
         "touchstart",
         (e) => {
@@ -956,7 +964,6 @@ class StableChordEditor {
     });
 
     this.btnSaveProject.addEventListener("click", () => {
-      // Synka alltid från DOM först — titleInput kan vara tomt om användaren skrivit direkt i editorn
       const titleEl = this.editor.querySelector(".song-header-title");
       const authorEl = this.editor.querySelector(".song-header-author");
       if (titleEl) this.titleInput.value = titleEl.textContent.trim();
@@ -1022,7 +1029,6 @@ class StableChordEditor {
     });
 
     this.editor.addEventListener("click", (e) => {
-      // --- NYTT: Klicka på rubriken öppnar dialogrutan! ---
       if (e.target.closest("#song-header")) {
         if (this.isEditMode) this.openMetadataModal();
         return;
@@ -1045,8 +1051,6 @@ class StableChordEditor {
     });
 
     // -- SETLIST EVENTS --
-
-    // Öppna Dela Setlist
     this.btnOpenCreateSetlist.addEventListener("click", () => {
       this.populateSetlistOptions();
       openModal(this.createSetlistModal);
@@ -1056,10 +1060,8 @@ class StableChordEditor {
       closeModal(this.createSetlistModal)
     );
 
-    // Öppna Hämta Setlist
-    // Öppna Hämta Setlist (Biblioteket)
     this.btnOpenFetchSetlist.addEventListener("click", () => {
-      this.fetchSetlistLibrary(); // <-- NYTT: Hämta listorna först!
+      this.fetchSetlistLibrary();
       openModal(this.fetchSetlistModal);
       toggleMenu();
     });
@@ -1067,7 +1069,6 @@ class StableChordEditor {
       closeModal(this.fetchSetlistModal)
     );
 
-    // Skapa och hämta klick
     this.btnGenerateSetlist.addEventListener("click", () =>
       this.generateSetlist()
     );
@@ -1083,7 +1084,6 @@ class StableChordEditor {
     });
 
     this.editor.addEventListener("input", (e) => {
-      // Synka rubrikerna i realtid
       if (e.target.classList.contains("song-header-title")) {
         this.titleInput.value = e.target.textContent;
       }
@@ -1093,8 +1093,6 @@ class StableChordEditor {
       this.recordHistoryDebounced();
     });
 
-    // Synka titel/artist från editorn + fråga om namnbyte
-    // Synka title/author från editorn till de dolda inputfälten
     this.editor.addEventListener("focusout", (e) => {
       if (e.target.classList.contains("song-header-title")) {
         this.titleInput.value = e.target.textContent.trim();
@@ -1159,15 +1157,10 @@ class StableChordEditor {
       "visibilitychange",
       this.handleVisibilityChange.bind(this)
     );
-    //  Logga in med Google
+
     this.btnLoginGoogle.addEventListener("click", () => this.loginWithGoogle());
     this.btnLogout.addEventListener("click", () => this.logout());
 
-    // Lyssna på om användaren loggar in/ut (Firebase auth state)
-    //  if (window.fbAuth) {
-    //   const { onAuthStateChanged } = window.fbAuth; // Vi hämtar funktionen från fönstret
-    // Men vänta, vi behöver importera rätt funktioner först...
-    //  }
     // Metadata Modal Knappar
     document
       .getElementById("btn-metadata-save")
@@ -1176,12 +1169,10 @@ class StableChordEditor {
       .getElementById("btn-metadata-cancel")
       .addEventListener("click", () => {
         document.getElementById("metadata-modal").classList.remove("visible");
-        // --- NY LOGIK: Om vi ångrar skapandet av en helt ny låt ---
         if (this.isCreatingNew) {
-          this.isCreatingNew = false; // Återställ flaggan
+          this.isCreatingNew = false;
           const nameToDelete = this.titleInput.value;
 
-          // 1. Radera tyst den tomma skräp-låten från lokalt minne
           const projects =
             JSON.parse(
               localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECTS)
@@ -1202,7 +1193,6 @@ class StableChordEditor {
             JSON.stringify(order)
           );
 
-          // 2. Radera tyst från molnet (utan att visa "Are you sure"-rutan)
           if (window.fb && window.fb.auth.currentUser) {
             const uid = window.fb.auth.currentUser.uid;
             const { db, doc, deleteDoc } = window.fb;
@@ -1215,15 +1205,12 @@ class StableChordEditor {
             this.syncOrderToCloud(order);
           }
 
-          // 3. Ladda om sidomenyn så låten försvinner visuellt
           this.updateProjectList();
 
-          // 4. Ladda första låten i biblioteket och stäng Edit-läget!
           if (order.length > 0) {
             this.loadProject(order[0]);
             if (this.isEditMode) this.toggleEditMode();
           } else {
-            // Fallback: Om biblioteket var helt tomt, rensa bara skärmen och stäng Edit
             this.titleInput.value = "";
             this.authorInput.value = "";
             this.editor.innerHTML = "";
@@ -1232,6 +1219,76 @@ class StableChordEditor {
           }
         }
       });
+
+    // --- TAP-TO-COLOR LOGIK ---
+    if (this.floatingColorBtn) {
+      this.floatingColorBtn.addEventListener("click", () => {
+        this.toggleColorMode(true);
+      });
+    }
+
+    if (this.btnColorDone) {
+      this.btnColorDone.addEventListener("click", () => {
+        this.toggleColorMode(false);
+      });
+    }
+
+    if (this.vocalColorPalette) {
+      this.vocalColorPalette.querySelectorAll(".color-swatch").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this.activeVocalColor = btn.dataset.color;
+          this.vocalColorPalette
+            .querySelectorAll(".color-swatch")
+            .forEach((b) => b.classList.remove("is-selected"));
+          btn.classList.add("is-selected");
+        });
+      });
+    }
+
+    // Skilj på tryck och skroll i färgläget
+    let colorTouchStartY = 0;
+    let colorTouchMoved = false;
+
+    this.editor.addEventListener(
+      "touchstart",
+      (e) => {
+        if (!this.isColorMode) return;
+        colorTouchStartY = e.touches[0].clientY;
+        colorTouchMoved = false;
+      },
+      { passive: true }
+    );
+
+    this.editor.addEventListener(
+      "touchmove",
+      (e) => {
+        if (!this.isColorMode) return;
+        if (Math.abs(e.touches[0].clientY - colorTouchStartY) > 10) {
+          colorTouchMoved = true;
+        }
+      },
+      { passive: true }
+    );
+
+    this.editor.addEventListener("click", (e) => {
+      if (!this.isColorMode || colorTouchMoved) return;
+      const lineDiv = e.target.closest(".block-content > div");
+      if (!lineDiv) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      const current = lineDiv.dataset.vocal || "none";
+      lineDiv.classList.remove("vocal-r", "vocal-p", "vocal-b");
+
+      // Om sudd är valt, eller om man tappar på en rad som redan har samma färg -> rensa
+      if (this.activeVocalColor === "none" || current === this.activeVocalColor) {
+        delete lineDiv.dataset.vocal;
+      } else {
+        lineDiv.dataset.vocal = this.activeVocalColor;
+        lineDiv.classList.add(`vocal-${this.activeVocalColor}`);
+      }
+    });
   }
 
   // --- METRONOM LOGIK ---
@@ -1284,7 +1341,6 @@ class StableChordEditor {
 
       setTimeout(() => {
         if (this.btnToggleMetronome) {
-          // JS Animation istället för CSS
           this.btnToggleMetronome.animate(
             [
               { transform: "scale(0.9)", filter: "brightness(1.5)" },
@@ -1320,39 +1376,31 @@ class StableChordEditor {
   }
 
   // --- PROJEKT MENY ---
-  // --- PROJEKT MENY ---
   toggleProjectMenu() {
     const isOpen = this.projectDropdownMenu.classList.toggle("is-open");
     this.projectSelectorBtn.classList.toggle("is-active", isOpen);
 
     if (isOpen) {
       this.editor.classList.add("scroll-locked");
-      // (Snapshot-koden är borttagen härifrån för att stoppa falska larm)
     } else {
       this.editor.classList.remove("scroll-locked");
-      // Kolla om något ändrats manuellt när menyn STÄNGS
       this.checkAndSyncOrderChanges();
     }
   }
 
   closeProjectMenu() {
-    // Förhindra att den körs om menyn redan är stängd
     if (!this.projectDropdownMenu.classList.contains("is-open")) return;
 
     this.projectDropdownMenu.classList.remove("is-open");
     this.projectSelectorBtn.classList.remove("is-active");
     this.editor.classList.remove("scroll-locked");
 
-    // NYTT: Kolla om något ändrats när menyn STÄNGS genom att man klickar utanför
     this.checkAndSyncOrderChanges();
   }
 
-  // NYTT: Kollar om listan ändrats sedan vi öppnade menyn
   async checkAndSyncOrderChanges() {
-    // Kör bara om vi är i ett band och inte i ett tillfälligt setlist-läge
     if (!this.currentBandId || this.activeSetlist) return;
 
-    // Har användaren MANUELLT dragit och släppt en låt?
     if (this.hasManuallyReordered) {
       const newOrder =
         JSON.parse(
@@ -1366,7 +1414,6 @@ class StableChordEditor {
         this.syncOrderToCloud(newOrder);
       }
 
-      // Nollställ flaggan inför nästa gång
       this.hasManuallyReordered = false;
     }
   }
@@ -1394,13 +1441,11 @@ class StableChordEditor {
   // --- UPPDATERAD LOGIK FÖR KNAPP & SÅNGARLÄGE ---
   updateModeUI() {
     if (this.editMode === "chord") {
-      // GUL KNAPP = CHORD MODE (Visa ackord)
       if (this.chordModeIconText) this.chordModeIconText.textContent = "ON";
-      document.body.classList.remove("lyrics-only"); // Visa ackord
+      document.body.classList.remove("lyrics-only");
     } else {
-      // GRÅ KNAPP = TEXT MODE / LYRICS MODE (Dölj ackord)
       if (this.chordModeIconText) this.chordModeIconText.textContent = "OFF";
-      document.body.classList.add("lyrics-only"); // Dölj ackord
+      document.body.classList.add("lyrics-only");
     }
 
     if (this.mainToggleEditModeBtn) {
@@ -1425,7 +1470,9 @@ class StableChordEditor {
 
   toggleScrollMode(enter, startImmediately = false) {
     if (enter) {
-      // NYTT: Om Edit-läget är igång, stäng det och spara först!
+      if (this.isColorMode) {
+        this.toggleColorMode(false);
+      }
       if (this.isEditMode) {
         this.toggleEditMode();
       }
@@ -1570,7 +1617,7 @@ class StableChordEditor {
     let typeIndex = this.radialTypes.indexOf(type);
     let baseIndex = this.radialBassNotes.indexOf(base);
 
-    if (rootIndex === -1) rootIndex = 3; // Default C
+    if (rootIndex === -1) rootIndex = 3;
     if (typeIndex === -1) typeIndex = 0;
     if (baseIndex === -1) baseIndex = 0;
 
@@ -1888,40 +1935,34 @@ class StableChordEditor {
 
   // --- SÄKER REDIGERING & ENTER-FIX ---
   handleKeyDown(e) {
-    // --- 1. SÄKERHET FÖR RUBRIKERNA (Körs ALLTID, oavsett läge!) ---
     if (
       e.target.classList.contains("song-header-title") ||
       e.target.classList.contains("song-header-author")
     ) {
-      // Förhindra Enter (radbrytningar)
       if (e.key === "Enter") {
         e.preventDefault();
-        e.target.blur(); // Triggar sparningen
+        e.target.blur();
         return;
       }
 
-      // Förhindra webbläsaren från att radera själva HTML-elementet och sabba formateringen
       if (e.key === "Backspace" || e.key === "Delete") {
         const sel = window.getSelection();
         const text = e.target.textContent;
 
-        // Om all text är markerad, ELLER om det bara är ett tecken kvar
         if (
           sel.toString() === text ||
           (text.length === 1 && e.key === "Backspace")
         ) {
-          e.preventDefault(); // Stoppa webbläsarens destruktiva beteende
-          e.target.textContent = ""; // Töm texten manuellt istället
+          e.preventDefault();
+          e.target.textContent = "";
           return;
         }
       }
     }
 
-    // --- 2. Avbryt om vi är i text-läge (men EFTER rubrik-skyddet!) ---
     if (this.editMode !== "chord") return;
 
     if (e.key === "Enter" && !e.shiftKey) {
-      // LÄGG TILL DESSA TRE RADER: Hämtar markörens position!
       const sel = window.getSelection();
       if (!sel.rangeCount) return;
       const range = sel.getRangeAt(0);
@@ -2052,26 +2093,21 @@ class StableChordEditor {
       if (chordTextEl) chordEl.dataset.chord = chordTextEl.textContent;
     });
   }
-// NYTT: Gräver rekursivt igenom en nods barn och plockar ut text/ackord/länkar.
-  // Skyddsnät mot att webbläsaren ibland lägger en extra <div> eller annat
-  // element runt texten som skrivs precis efter ett ackord (contenteditable=false
-  // -öar gör webbläsaren oförutsägbar där). Utan det här försvann texten tyst.
+
   extractInlineText(node) {
     let text = "";
     node.childNodes.forEach((c) => {
       if (c.nodeType === Node.TEXT_NODE) {
         text += c.textContent;
       } else if (c.nodeType !== Node.ELEMENT_NODE) {
-        // t.ex. kommentarsnoder – ignorera
+        // ignorera kommentarsnoder
       } else if (c.matches && c.matches(".chord")) {
         text += `[${c.dataset.chord}]`;
       } else if (c.tagName === "A") {
         text += `[[${c.href}|${c.textContent}]]`;
       } else if (c.tagName === "BR") {
-        // tom rad inuti raden – inget att lägga till
+        // tom rad inuti raden
       } else {
-        // Okänt element (t.ex. en nästlad <div>) — gräv vidare istället
-        // för att tappa texten tyst.
         text += this.extractInlineText(c);
       }
     });
@@ -2081,12 +2117,10 @@ class StableChordEditor {
   getContentAsText() {
     let result = [];
     this.editor.childNodes.forEach((node) => {
-      if (node.id === "song-header") return; // NYTT: Ignorera låtrubriken vid sparning!
+      if (node.id === "song-header") return;
       if (node.nodeType !== Node.ELEMENT_NODE) return;
 
-      // Om det är ett NYTT Block
       if (node.classList.contains("song-block")) {
-        // NYTT: Hämta det faktiska namnet från rubriken (så att "Verse 1" sparas istället för "Verse")
         const badgeElement = node.querySelector(".block-badge");
         const currentType = badgeElement
           ? badgeElement.textContent.trim()
@@ -2102,8 +2136,11 @@ class StableChordEditor {
             } else if (child.tagName === "BR") {
               // Tom rad
             } else if (child.tagName === "DIV") {
-              // Text på ny rad i ett block
-              lineText += this.extractInlineText(child);
+              // Text på ny rad i ett block (+ eventuell röstfärg)
+              const vocalPrefix = child.dataset.vocal
+                ? `{${child.dataset.vocal}}`
+                : "";
+              lineText += vocalPrefix + this.extractInlineText(child);
             } else if (child.matches && child.matches(".chord")) {
               lineText += `[${child.dataset.chord}]`;
             } else if (child.tagName === "A") {
@@ -2117,14 +2154,14 @@ class StableChordEditor {
             ) {
               result.push(lineText);
             } else if (child.tagName === "BR") {
-              result.push(""); // Skapa en blank rad för <br>
+              result.push("");
             }
           });
         }
         return;
       }
 
-      // Gammal logik för lösa rader (bakåtkompatibilitet för gamla låtar)
+      // Gammal logik för lösa rader (bakåtkompatibilitet)
       let lineText = "";
       const marker = node.querySelector(".section-marker");
       if (marker) lineText += `::${marker.dataset.section}::`;
@@ -2142,6 +2179,7 @@ class StableChordEditor {
     });
     return result.join("\n");
   }
+
   // Ritar ut Låtnamn och Artist högst upp på pappret
   updateEditorHeader() {
     let header = this.editor.querySelector("#song-header");
@@ -2160,13 +2198,13 @@ class StableChordEditor {
       <h3 class="song-header-author">${currentAuthor}</h3>
     `;
   }
+
   openMetadataModal() {
     if (this.editMode === "scroll") return;
     const modal = document.getElementById("metadata-modal");
     const titleField = document.getElementById("modal-input-title");
     const authorField = document.getElementById("modal-input-author");
 
-    // Rensa fälten om de bara innehåller standard-texten
     titleField.value = this.titleInput.value.startsWith("Untitled song")
       ? ""
       : this.titleInput.value;
@@ -2193,16 +2231,16 @@ class StableChordEditor {
     this.authorInput.value = newAuthor || "Unknown artist";
 
     this.updateEditorHeader();
-    this.saveProject(newTitle); // Detta döper automatiskt om filen och sparar!
+    this.saveProject(newTitle);
 
     document.getElementById("metadata-modal").classList.remove("visible");
   }
-  // LADDAR IN LÅTEN PÅ SKÄRMEN I DOM NYA BLOCKEN
+
+  // LADDAR IN LÅTEN PÅ SKÄRMEN I BLOCKEN
   loadContent(text, recordHistory = false) {
     this.stopObserver();
     this.editor.innerHTML = "";
 
-    // 1. Tvättar bort osynliga \r-tecken från Windows
     const lines = text.replace(/\r/g, "").split("\n");
 
     let currentBlockContent = document.createElement("div");
@@ -2226,12 +2264,17 @@ class StableChordEditor {
         return "";
       });
 
+      let vocalColor = null;
+      remainingText = remainingText.replace(/^\{([rpb])\}/, (match, color) => {
+        vocalColor = color;
+        return "";
+      });
+
       if (sectionType) {
         flushBlock();
         currentType = sectionType;
       }
 
-      // 2. Den nya, korrekta hanteringen av helt tomma rader i block-systemet
       if (remainingText.trim() === "" && !remainingText.includes("[")) {
         if (!sectionType) {
           const emptyLine = document.createElement("div");
@@ -2241,10 +2284,12 @@ class StableChordEditor {
         return;
       }
 
-      // ... (Här fortsätter resten av din kod som bygger upp ackord och text) ...
-
-      // Analysera texten och återskapa ackorden
       const lineDiv = document.createElement("div");
+      if (vocalColor) {
+        lineDiv.dataset.vocal = vocalColor;
+        lineDiv.classList.add(`vocal-${vocalColor}`);
+      }
+
       const regex = /\[\[(.+?)(?:\|(.*?))?\]\]|\[([^\]]+)\]/g;
       let lastIndex = 0;
       let match;
@@ -2258,7 +2303,6 @@ class StableChordEditor {
           );
         }
         if (match[1]) {
-          // Det var en länk
           const url = match[1].trim();
           const link = document.createElement("a");
           link.href = url.startsWith("http") ? url : `http://${url}`;
@@ -2267,7 +2311,6 @@ class StableChordEditor {
           link.rel = "noopener noreferrer";
           lineDiv.appendChild(link);
         } else if (match[3]) {
-          // Det var ett ackord
           lineDiv.appendChild(this.createChordSpan(match[3]));
         }
         lastIndex = match.index + match[0].length;
@@ -2281,7 +2324,6 @@ class StableChordEditor {
       currentBlockContent.appendChild(lineDiv);
     });
 
-    // Glöm inte trycka in sista blocket
     flushBlock();
     this.updateEditorHeader();
     this.centerChordHandles();
@@ -2396,7 +2438,6 @@ class StableChordEditor {
   }
 
   async createNewProject() {
-    // 1. Skapa ett unikt namn (som Google Drive: Untitled song, Untitled song (1) etc.)
     let baseName = "Untitled song";
     let newName = baseName;
     let counter = 1;
@@ -2410,36 +2451,28 @@ class StableChordEditor {
       counter++;
     }
 
-    // 2. Sätt de nya standardvärdena
     this.loadedProjectName = null;
     this.titleInput.value = newName;
     this.authorInput.value = "Unknown artist";
     this.editor.style.fontSize = "16px";
 
-    // Återställ till textläge (inte ackordsläge) för ny låt
     if (this.editMode === "chord") {
       this.editMode = "text";
       this.updateModeUI();
     }
 
-    // Ladda in start-texten
     this.loadContent(
       "Replace this text with your own lyrics and chords...",
       true
     );
 
-    // 3. SPARA DIREKT (Låten skapas i biblioteket och molnet i bakgrunden)
     await this.saveProject(newName);
 
-    // Slå på Edit-läget automatiskt om det inte redan är igång
     if (!this.isEditMode) {
       this.toggleEditMode();
     }
 
-    // --- NYTT: Markera att detta är en helt ny låt! ---
     this.isCreatingNew = true;
-
-    // Öppna dialogrutan direkt så användaren får döpa låten
     this.openMetadataModal();
   }
 
@@ -2451,7 +2484,7 @@ class StableChordEditor {
     }
     const newName = currentName + " - Copy";
     this.titleInput.value = newName;
-    this.loadedProjectName = null; // Tvinga kopian att bli en ny fil
+    this.loadedProjectName = null;
     this.saveProject(newName);
     this.showCustomAlert(`Created a copy: "${newName}"`);
   }
@@ -2463,13 +2496,11 @@ class StableChordEditor {
         localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECTS)
       ) || {};
 
-    // --- SMART NAMNBYTE ---
     const oldName = this.loadedProjectName;
     const isRenaming = oldName && oldName !== name;
 
-    // Förhindra att man skriver över en ANNAN befintlig låt när man byter namn
     if (isRenaming && projects[name]) {
-      this.showCustomAlert(`A song named "${name}" already exists.`); // Översatt till engelska!
+      this.showCustomAlert(`A song named "${name}" already exists.`);
       const titleEl = this.editor.querySelector(".song-header-title");
       if (titleEl) titleEl.textContent = oldName;
       this.titleInput.value = oldName;
@@ -2519,12 +2550,10 @@ class StableChordEditor {
     this.loadedProjectName = name;
     this.updateProjectList(name);
 
-    // --- NYTT: Synka ordningen till molnet omedelbart så bandet får det nya namnet! ---
     if (this.currentBandId || (window.fb && window.fb.auth.currentUser)) {
       this.syncOrderToCloud(order);
     }
 
-    // --- FIRESTORE LOGIK (Spara och städa) ---
     if (window.fb && window.fb.auth.currentUser) {
       try {
         const uid = window.fb.auth.currentUser.uid;
@@ -2542,14 +2571,13 @@ class StableChordEditor {
             : doc(db, "users", uid, "songs", oldName);
           await deleteDoc(oldRef);
         }
-        console.log(`The song "${name}" was saved to the cloud!`); // Översatt!
+        console.log(`The song "${name}" was saved to the cloud!`);
       } catch (error) {
-        console.error("Could not save to the cloud:", error); // Översatt!
-        this.showCustomAlert("Saved locally, but cloud sync failed."); // Översatt!
+        console.error("Could not save to the cloud:", error);
+        this.showCustomAlert("Saved locally, but cloud sync failed.");
       }
     }
 
-    // --- VISUELL FEEDBACK ---
     if (this.btnSaveProject) {
       const titleSpan = this.btnSaveProject.querySelector(".menu-grid-title");
       if (titleSpan) titleSpan.textContent = "Saved!";
@@ -2571,7 +2599,7 @@ class StableChordEditor {
         this.btnMainEditToggle.style.color = "";
       }, 1500);
     }
-  } // <--- Här slutar funktionen saveProject
+  }
 
   async fetchSongsFromCloud() {
     if (!window.fb || !window.fb.auth.currentUser) return;
@@ -2595,7 +2623,6 @@ class StableChordEditor {
       ? doc(db, "bands", listenerBandId)
       : doc(db, "users", uid);
 
-    // --- 1. ORDNINGSLYSSNAREN ---
     this.orderListener = onSnapshot(targetRef, (snap) => {
       if (this.currentBandId !== listenerBandId) return;
 
@@ -2610,8 +2637,6 @@ class StableChordEditor {
       }
       this.orderReady = true;
 
-      // Anropa bara updateProjectList om cloudListener redan kört —
-      // annars filtrerar den bort hela ordningen mot tomma projects!
       if (this.cloudReady) {
         this.updateProjectList(this.titleInput.value);
       }
@@ -2619,7 +2644,6 @@ class StableChordEditor {
       this._tryLoadFirstSong();
     });
 
-    // --- 2. LÅTLYSSNAREN ---
     this.cloudListener = onSnapshot(songsRef, (snapshot) => {
       if (this.currentBandId !== listenerBandId) return;
 
@@ -2633,7 +2657,6 @@ class StableChordEditor {
         ) || [];
       let needsRefresh = false;
 
-      // *** DETTA BLOCK SAKNADES HELT ***
       snapshot.docChanges().forEach((change) => {
         const songData = change.doc.data();
         const songTitle = change.doc.id;
@@ -2650,7 +2673,8 @@ class StableChordEditor {
           if (
             currentViewTitle !== "" &&
             currentViewTitle === incomingTitle &&
-            !this.isEditMode
+            !this.isEditMode &&
+            !this.isColorMode
           ) {
             needsRefresh = true;
           }
@@ -2676,7 +2700,6 @@ class StableChordEditor {
         }
       });
 
-      // Räkna ihop alla ändringar
       let totalChanges = 0;
       snapshot.docChanges().forEach(() => totalChanges++);
       const isFreshLoad = this.isBandSwitching && totalChanges > 0;
@@ -2716,30 +2739,30 @@ class StableChordEditor {
     });
   }
 
-  // Hjälpmetod — körs av båda lyssnarna, men öppnar bara låten när BÅDA är klara
   _tryLoadFirstSong() {
-  if (!this.orderReady || !this.cloudReady) return;
-  if (this.isEditMode) return;
+    if (!this.orderReady || !this.cloudReady) return;
+    if (this.isEditMode) return;
 
-  const projects =
-    JSON.parse(localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECTS)) ||
-    {};
-  if (this.titleInput.value && projects[this.titleInput.value]) return;
+    const projects =
+      JSON.parse(
+        localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECTS)
+      ) || {};
+    if (this.titleInput.value && projects[this.titleInput.value]) return;
 
-  const order =
-    JSON.parse(
-      localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECT_ORDER)
-    ) || [];
-  if (order.length > 0) {
-    this.loadProject(order[0]);
-  } else {
-    this.loadedProjectName = null;
-    this.titleInput.value = "";
-    this.authorInput.value = "";
-    this.editor.innerHTML = "";
-    this.updateEditorHeader();
+    const order =
+      JSON.parse(
+        localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECT_ORDER)
+      ) || [];
+    if (order.length > 0) {
+      this.loadProject(order[0]);
+    } else {
+      this.loadedProjectName = null;
+      this.titleInput.value = "";
+      this.authorInput.value = "";
+      this.editor.innerHTML = "";
+      this.updateEditorHeader();
+    }
   }
-}
 
   loadProject(name) {
     const projects =
@@ -2831,11 +2854,9 @@ class StableChordEditor {
       ) || [];
 
     if (order.length > 0) {
-      // Ladda alltid första låten vid start, aldrig i edit-läge
       this.loadProject(order[0]);
       if (this.isEditMode) this.toggleEditMode();
     } else {
-      // Inga låtar — visa ny tom låt
       this.createNewProject();
     }
   }
@@ -2868,12 +2889,10 @@ class StableChordEditor {
 
     let order;
 
-    // 1. Kolla om vi är i "Gig-läge"
     if (this.activeSetlist && this.activeSetlist.length > 0) {
       order = [...this.activeSetlist];
-      this.projectSelectorBtn.style.border = "2px solid var(--danger-bg)"; // Gör rutan röd för att visa att läget är låst
+      this.projectSelectorBtn.style.border = "2px solid var(--danger-bg)";
     } else {
-      // 2. Annars, hämta hela biblioteket som vanligt
       order =
         JSON.parse(
           localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECT_ORDER)
@@ -2887,34 +2906,30 @@ class StableChordEditor {
         StableChordEditor.STORAGE_KEYS.PROJECT_ORDER,
         JSON.stringify(order)
       );
-      this.projectSelectorBtn.style.border = ""; // Återställ utseendet
+      this.projectSelectorBtn.style.border = "";
     }
 
-list.innerHTML = '<option value="">Load song...</option>';
+    list.innerHTML = '<option value="">Load song...</option>';
     dropdown.innerHTML = "";
 
     if (order.length === 0) {
       dropdown.innerHTML = `<div class="project-dropdown-item" style="opacity: 0.6; cursor: default;">No projects saved</div>`;
     }
 
-    // --- 1. FLYTTA UT DESSA VARIABLER OVANFÖR LOOPEN ---
     const insertLine = document.createElement("div");
     insertLine.className = "drag-insert-line";
-    let insertBeforeIndex = null; // null = längst ner i listan
+    let insertBeforeIndex = null;
 
-    // --- 2. LÄGG TILL LYSSNAREN PÅ DROPDOWNEN EN ENDA GÅNG ---
     dropdown.addEventListener("dragover", (e) => {
-        e.preventDefault();
-        // Om musen är under alla låtar — placera linjen allra sist
-        const items = [...dropdown.querySelectorAll(".project-dropdown-item")];
-        const lastItem = items[items.length - 1];
-        if (lastItem && e.clientY > lastItem.getBoundingClientRect().bottom) {
-            dropdown.appendChild(insertLine);
-            insertBeforeIndex = null; 
-        }
+      e.preventDefault();
+      const items = [...dropdown.querySelectorAll(".project-dropdown-item")];
+      const lastItem = items[items.length - 1];
+      if (lastItem && e.clientY > lastItem.getBoundingClientRect().bottom) {
+        dropdown.appendChild(insertLine);
+        insertBeforeIndex = null;
+      }
     });
 
-    // --- 3. NU STARTAR LOOPEN FÖR VARJE LÅT SOM VANLIGT ---
     order.forEach((name, index) => {
       const option = document.createElement("option");
       option.value = name;
@@ -2960,63 +2975,60 @@ list.innerHTML = '<option value="">Load song...</option>';
         this.selectProject(name);
       });
 
-      // --- 4. DE RENODLADE EVENT-LYSSNARNA FÖR VARJE RAD ---
       handle.addEventListener("dragstart", (e) => {
-          e.dataTransfer.setData("text/plain", String(index));
-          e.dataTransfer.effectAllowed = "move";
-          item.classList.add("dragging");
-          document.body.classList.add("is-dragging");
+        e.dataTransfer.setData("text/plain", String(index));
+        e.dataTransfer.effectAllowed = "move";
+        item.classList.add("dragging");
+        document.body.classList.add("is-dragging");
       });
 
       handle.addEventListener("dragend", () => {
-          item.classList.remove("dragging");
-          document.body.classList.remove("is-dragging");
-          insertLine.remove(); // Städar bort linjen om man avbryter
-          insertBeforeIndex = null;
+        item.classList.remove("dragging");
+        document.body.classList.remove("is-dragging");
+        insertLine.remove();
+        insertBeforeIndex = null;
       });
 
       item.addEventListener("dragover", (e) => {
-          e.preventDefault();
-          const rect = item.getBoundingClientRect();
-          const midY = rect.top + rect.height / 2;
-          const insertBefore = e.clientY < midY;
+        e.preventDefault();
+        const rect = item.getBoundingClientRect();
+        const midY = rect.top + rect.height / 2;
+        const insertBefore = e.clientY < midY;
 
-          // Eftersom 'insertLine' är unik flyttar webbläsaren den automatiskt hit!
-          if (insertBefore) {
-              dropdown.insertBefore(insertLine, item);
-              insertBeforeIndex = index;
-          } else {
-              dropdown.insertBefore(insertLine, item.nextSibling);
-              insertBeforeIndex = index + 1;
-          }
+        if (insertBefore) {
+          dropdown.insertBefore(insertLine, item);
+          insertBeforeIndex = index;
+        } else {
+          dropdown.insertBefore(insertLine, item.nextSibling);
+          insertBeforeIndex = index + 1;
+        }
       });
 
       item.addEventListener("drop", (e) => {
-          e.preventDefault();
-          insertLine.remove(); // Ta bort linjen direkt vid släpp
+        e.preventDefault();
+        insertLine.remove();
 
-          const fromIndex = parseInt(e.dataTransfer.getData("text/plain"));
-          let toIndex = insertBeforeIndex ?? order.length;
+        const fromIndex = parseInt(e.dataTransfer.getData("text/plain"));
+        let toIndex = insertBeforeIndex ?? order.length;
 
-          // Justera indexet om vi flyttar en låt nedåt i listan
-          if (fromIndex < toIndex) toIndex--;
+        if (fromIndex < toIndex) toIndex--;
 
-          if (fromIndex !== toIndex && !isNaN(fromIndex)) {
-              const itemToMove = order[fromIndex];
-              order.splice(fromIndex, 1);
-              order.splice(toIndex, 0, itemToMove);
+        if (fromIndex !== toIndex && !isNaN(fromIndex)) {
+          const itemToMove = order[fromIndex];
+          order.splice(fromIndex, 1);
+          order.splice(toIndex, 0, itemToMove);
 
-              if (this.activeSetlist) {
-                  this.activeSetlist = order;
-              } else {
-                  localStorage.setItem(
-                      StableChordEditor.STORAGE_KEYS.PROJECT_ORDER,
-                      JSON.stringify(order)
-                  );
-                  this.hasManuallyReordered = true;
-              }
-              this.updateProjectList(selectedValue);
+          if (this.activeSetlist) {
+            this.activeSetlist = order;
+          } else {
+            localStorage.setItem(
+              StableChordEditor.STORAGE_KEYS.PROJECT_ORDER,
+              JSON.stringify(order)
+            );
+            this.hasManuallyReordered = true;
           }
+          this.updateProjectList(selectedValue);
+        }
       });
 
       item.appendChild(textSpan);
@@ -3039,7 +3051,6 @@ list.innerHTML = '<option value="">Load song...</option>';
   }
 
   async deleteProject(projectName = null) {
-    // Kollar om vi raderar från en lista eller den aktiva låten
     const nameToDelete = projectName || this.titleInput.value;
     if (!nameToDelete) return;
 
@@ -3048,7 +3059,6 @@ list.innerHTML = '<option value="">Load song...</option>';
     );
     if (!confirmed) return;
 
-    // 1. Radera från det lokala minnet i webbläsaren
     const projects =
       JSON.parse(
         localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECTS)
@@ -3063,14 +3073,13 @@ list.innerHTML = '<option value="">Load song...</option>';
       JSON.parse(
         localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECT_ORDER)
       ) || [];
-    const deletedIndex = order.indexOf(nameToDelete); // Spara index INNAN filter
+    const deletedIndex = order.indexOf(nameToDelete);
     order = order.filter((title) => title !== nameToDelete);
     localStorage.setItem(
       StableChordEditor.STORAGE_KEYS.PROJECT_ORDER,
       JSON.stringify(order)
     );
 
-    // 2. Radera från Firebase (kollar automatiskt om du är i ett band eller solo)
     if (window.fb && window.fb.auth.currentUser) {
       const uid = window.fb.auth.currentUser.uid;
       const { db, doc, deleteDoc } = window.fb;
@@ -3079,16 +3088,14 @@ list.innerHTML = '<option value="">Load song...</option>';
           ? doc(db, "bands", this.currentBandId, "songs", nameToDelete)
           : doc(db, "users", uid, "songs", nameToDelete);
 
-        await deleteDoc(songRef); // Nu dör låten i molnet också!
+        await deleteDoc(songRef);
       } catch (e) {
         console.error("Could not delete from cloud:", e);
       }
     }
 
-    // 3. Uppdatera skärmen
     this.updateProjectList();
 
-    // Navigera alltid till närmaste låt efter radering — oavsett vilken låt var aktiv
     if (order.length > 0) {
       const nextIndex = Math.min(deletedIndex, order.length - 1);
       this.loadProject(order[nextIndex]);
@@ -3096,7 +3103,6 @@ list.innerHTML = '<option value="">Load song...</option>';
       this.createNewProject();
     }
 
-    // Stäng alltid edit-läget efter radering (oavsett om det var på eller inte)
     if (this.isEditMode) this.toggleEditMode();
   }
 
@@ -3154,6 +3160,9 @@ list.innerHTML = '<option value="">Load song...</option>';
         return "";
       });
 
+      // Skala bort röstfärgstaggar innan PDF-utskrift
+      remainingText = remainingText.replace(/^\{([rpb])\}/, "");
+
       const lineHasContent = remainingText.trim().length > 0;
       const pageBreakThreshold = 280;
 
@@ -3208,7 +3217,7 @@ list.innerHTML = '<option value="">Load song...</option>';
   }
 
   exportPdf() {
-    this.backupModal.classList.remove("visible"); // Stänger menyn direkt
+    this.backupModal.classList.remove("visible");
     this.syncChordData();
     const projectData = {
       title: this.titleInput.value,
@@ -3221,7 +3230,7 @@ list.innerHTML = '<option value="">Load song...</option>';
   }
 
   exportTxt() {
-    this.backupModal.classList.remove("visible"); // Stänger menyn direkt
+    this.backupModal.classList.remove("visible");
     this.syncChordData();
     const title = this.titleInput.value;
     const author = this.authorInput.value;
@@ -3232,7 +3241,7 @@ list.innerHTML = '<option value="">Load song...</option>';
   }
 
   async exportAllAsZip() {
-    this.backupModal.classList.remove("visible"); // Stänger menyn direkt
+    this.backupModal.classList.remove("visible");
     try {
       const projects =
         JSON.parse(
@@ -3241,7 +3250,6 @@ list.innerHTML = '<option value="">Load song...</option>';
       if (Object.keys(projects).length === 0)
         return this.showCustomAlert("No songs to export.");
 
-      // Låter användaren veta att appen jobbar i bakgrunden
       this.showCustomAlert("Generating ZIP file. Please wait...");
 
       const zip = new JSZip();
@@ -3258,7 +3266,7 @@ list.innerHTML = '<option value="">Load song...</option>';
   }
 
   exportJson() {
-    this.backupModal.classList.remove("visible"); // Stänger menyn direkt
+    this.backupModal.classList.remove("visible");
     this.syncChordData();
     const projectData = {
       title: this.titleInput.value,
@@ -3275,7 +3283,7 @@ list.innerHTML = '<option value="">Load song...</option>';
   }
 
   exportAllJson() {
-    this.backupModal.classList.remove("visible"); // Stänger menyn direkt
+    this.backupModal.classList.remove("visible");
     const projects =
       JSON.parse(
         localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECTS)
@@ -3305,85 +3313,7 @@ list.innerHTML = '<option value="">Load song...</option>';
     saveAs(blob, `songs_backup.json`);
   }
 
-  async exportAllAsZip() {
-    this.backupModal.classList.remove("visible"); // Stänger menyn direkt
-    try {
-      const projects =
-        JSON.parse(
-          localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECTS)
-        ) || {};
-      if (Object.keys(projects).length === 0)
-        return this.showCustomAlert("No songs to export.");
-
-      // Låter användaren veta att appen jobbar i bakgrunden
-      this.showCustomAlert("Generating ZIP file. Please wait...");
-
-      const zip = new JSZip();
-      for (const key in projects) {
-        const project = projects[key];
-        const pdfBlob = this.generatePdfForProject(project);
-        zip.file(`${this.sanitizeFilename(project.title)}.pdf`, pdfBlob);
-      }
-      const content = await zip.generateAsync({ type: "blob" });
-      saveAs(content, "all_songs.zip");
-    } catch (e) {
-      this.showCustomAlert("Error during ZIP-export.");
-    }
-  }
-
-  exportJson() {
-    this.backupModal.classList.remove("visible"); // Stänger menyn direkt
-    this.syncChordData();
-    const projectData = {
-      title: this.titleInput.value,
-      author: this.authorInput.value,
-      content: this.getContentAsText(),
-      fontSize: this.editor.style.fontSize,
-      scrollSpeed: this.scrollSpeed,
-      duration: this.getTotalDurationSeconds(),
-    };
-    const blob = new Blob([JSON.stringify(projectData, null, 2)], {
-      type: "application/json",
-    });
-    saveAs(blob, `${this.sanitizeFilename(projectData.title)}.json`);
-  }
-
-  // --- UPPDATERAD EXPORT: Använd sorteringen ---
-  exportAllJson() {
-    this.backupModal.classList.remove("visible"); // Stänger menyn direkt
-    const projects =
-      JSON.parse(
-        localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECTS)
-      ) || {};
-    const order =
-      JSON.parse(
-        localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECT_ORDER)
-      ) || [];
-
-    const projectsArray = [];
-
-    order.forEach((title) => {
-      if (projects[title]) {
-        projectsArray.push(projects[title]);
-      }
-    });
-
-    Object.keys(projects).forEach((title) => {
-      if (!order.includes(title)) {
-        projectsArray.push(projects[title]);
-      }
-    });
-
-    const blob = new Blob([JSON.stringify(projectsArray, null, 2)], {
-      type: "application/json",
-    });
-    saveAs(blob, `songs_backup.json`);
-  }
   // --- SETLIST LOGIK: DELA ---
-
-  // Bygger listan med drag-and-drop-rader
-  // Bygger två kolumner (Alla låtar vs Setlist)
-  // Bygger listan med drag-and-drop-rader
   populateSetlistOptions() {
     this.setlistSelectedList.innerHTML = "";
     this.setlistAvailableList.innerHTML = "";
@@ -3414,14 +3344,12 @@ list.innerHTML = '<option value="">Load song...</option>';
           this.setlistSelectedList.children.length;
     };
 
-    // Ladda in Gig-läget eller det senaste utkastet man pillade med!
     const preSelectedTitles = this.activeSetlist || this.draftSetlist || [];
 
     order.forEach((title) => {
       if (projects[title]) {
         const row = document.createElement("div");
         row.className = "song-transfer-item";
-        //row.draggable = true;
         row.dataset.title = title;
 
         const leftContent = document.createElement("div");
@@ -3442,7 +3370,6 @@ list.innerHTML = '<option value="">Load song...</option>';
         leftContent.appendChild(handle);
         leftContent.appendChild(labelSpan);
 
-        // Kolla om låten ska ligga i setlistan från början
         const isSelected = preSelectedTitles.includes(title);
 
         const actionIcon = document.createElement("span");
@@ -3468,7 +3395,7 @@ list.innerHTML = '<option value="">Load song...</option>';
           updateCount();
         });
 
-        row.addEventListener("dragstart", function (e) {
+        row.addEventListener("dragstart", function () {
           draggedItem = this;
           setTimeout(() => (this.style.opacity = "0.4"), 0);
         });
@@ -3476,7 +3403,7 @@ list.innerHTML = '<option value="">Load song...</option>';
         row.addEventListener("dragend", function () {
           setTimeout(() => (this.style.opacity = "1"), 0);
           draggedItem = null;
-          this.draggable = false; // <--- NYTT: Stäng av dragläget igen
+          this.draggable = false;
         });
 
         row.addEventListener("dragover", function (e) {
@@ -3507,7 +3434,6 @@ list.innerHTML = '<option value="">Load song...</option>';
           }
         });
 
-        // Placera raden i rätt kolumn från start!
         if (isSelected) {
           this.setlistSelectedList.appendChild(row);
         } else {
@@ -3516,7 +3442,6 @@ list.innerHTML = '<option value="">Load song...</option>';
       }
     });
 
-    // Sortera Setlistan så att den matchar den exakta ordningen man hade
     if (preSelectedTitles.length > 0) {
       const selectedRows = Array.from(this.setlistSelectedList.children);
       selectedRows.sort((a, b) => {
@@ -3531,7 +3456,6 @@ list.innerHTML = '<option value="">Load song...</option>';
     updateCount();
   }
 
-  // Genererar en slumpmässig 6-teckens kod (tex. ROCK99)
   generateRandomCode() {
     const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     let code = "";
@@ -3542,7 +3466,6 @@ list.innerHTML = '<option value="">Load song...</option>';
   }
 
   async generateSetlist() {
-    // 1. Spärr: Måste vara inloggad för att spara till bandet/molnet
     if (!window.fb || !window.fb.auth.currentUser) {
       this.showCustomAlert("You must be logged in to save a setlist!");
       return;
@@ -3571,7 +3494,6 @@ list.innerHTML = '<option value="">Load song...</option>';
 
     this.draftSetlist = sharedSongs.map((s) => s.title);
 
-    // 2. Hämta namnet (istället för koden)
     const codeInput = document.getElementById("custom-setlist-code-input");
     let setlistName = codeInput ? codeInput.value.trim().toUpperCase() : "";
 
@@ -3589,7 +3511,6 @@ list.innerHTML = '<option value="">Load song...</option>';
       const uid = window.fb.auth.currentUser.uid;
       const { db, doc, setDoc } = window.fb;
 
-      // --- HÄR ÄR MAGIN: Spara inuti bandets mapp! ---
       const setlistRef = this.currentBandId
         ? doc(db, "bands", this.currentBandId, "setlists", setlistName)
         : doc(db, "users", uid, "setlists", setlistName);
@@ -3625,8 +3546,8 @@ list.innerHTML = '<option value="">Load song...</option>';
       this.btnGenerateSetlist.disabled = false;
     }
   }
-  // --- SETLIST BIBLIOTEK LOGIK ---
 
+  // --- SETLIST BIBLIOTEK LOGIK ---
   async fetchSetlistLibrary() {
     const container = document.getElementById("setlist-library-container");
     container.innerHTML =
@@ -3641,7 +3562,6 @@ list.innerHTML = '<option value="">Load song...</option>';
     const uid = window.fb.auth.currentUser.uid;
     const { db, collection, getDocs } = window.fb;
 
-    // Titta i bandets mapp om vi är i ett band, annars i vår privata
     const setlistsRef = this.currentBandId
       ? collection(db, "bands", this.currentBandId, "setlists")
       : collection(db, "users", uid, "setlists");
@@ -3670,7 +3590,6 @@ list.innerHTML = '<option value="">Load song...</option>';
       return;
     }
 
-    // Sortera så att den senast skapade listan hamnar överst
     setlists.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
     setlists.forEach((setlist) => {
@@ -3681,7 +3600,6 @@ list.innerHTML = '<option value="">Load song...</option>';
       row.style.alignItems = "stretch";
       row.style.gap = "10px";
 
-      // Övre delen: Namn och antal låtar
       const topRow = document.createElement("div");
       topRow.style.display = "flex";
       topRow.style.justifyContent = "space-between";
@@ -3702,7 +3620,6 @@ list.innerHTML = '<option value="">Load song...</option>';
       topRow.appendChild(nameSpan);
       topRow.appendChild(countSpan);
 
-      // Nedre delen: Knapparna
       const btnRow = document.createElement("div");
       btnRow.style.display = "flex";
       btnRow.style.gap = "5px";
@@ -3726,7 +3643,7 @@ list.innerHTML = '<option value="">Load song...</option>';
       btnPdf.onclick = () => this.exportSetlistPdf(setlist);
 
       const btnDel = document.createElement("button");
-      btnDel.innerHTML = "&times;"; // Ett snyggt kryss
+      btnDel.innerHTML = "&times;";
       btnDel.className = "btn-danger";
       btnDel.style.flex = "0.3";
       btnDel.title = "Delete Setlist";
@@ -3750,7 +3667,6 @@ list.innerHTML = '<option value="">Load song...</option>';
       return;
     }
 
-    // Se till att låtarna i setlistan sparas i vårt lokala minne
     const projects =
       JSON.parse(
         localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECTS)
@@ -3782,7 +3698,6 @@ list.innerHTML = '<option value="">Load song...</option>';
       );
     }
 
-    // Aktivera Gig-Mode
     this.activeSetlist = songTitles;
     if (this.btnExitSetlist) this.btnExitSetlist.classList.remove("hidden");
     this.hamburgerBtn.classList.add("hidden");
@@ -3797,18 +3712,14 @@ list.innerHTML = '<option value="">Load song...</option>';
   }
 
   editSetlist(setlist) {
-    // Stäng biblioteket
     document.getElementById("fetch-setlist-modal").classList.remove("visible");
 
-    // Ladda in titlarna som valda låtar i minnet
     const songTitles = (setlist.songs || []).map((s) => s.title);
     this.draftSetlist = songTitles;
 
-    // Fyll i namnet i inmatningsfältet
     const codeInput = document.getElementById("custom-setlist-code-input");
     if (codeInput) codeInput.value = setlist.name;
 
-    // Öppna Edit-modalen och bygg listan
     this.populateSetlistOptions();
     document.getElementById("create-setlist-modal").classList.add("visible");
   }
@@ -3829,7 +3740,7 @@ list.innerHTML = '<option value="">Load song...</option>';
 
     try {
       await deleteDoc(setlistRef);
-      this.fetchSetlistLibrary(); // Ladda om listan tyst och snyggt i bakgrunden
+      this.fetchSetlistLibrary();
     } catch (e) {
       console.error(e);
       this.showCustomAlert("Error deleting setlist.");
@@ -3841,7 +3752,6 @@ list.innerHTML = '<option value="">Load song...</option>';
     const doc = new jsPDF();
     let y = 20;
 
-    // Rubrik
     doc.setFont("helvetica", "bold");
     doc.setFontSize(22);
     doc.text(`${this.currentBandName || "My Band"} - ${setlist.name}`, 105, y, {
@@ -3861,19 +3771,17 @@ list.innerHTML = '<option value="">Load song...</option>';
         doc.setFont("helvetica", "normal");
         doc.text(song.title, 35, y);
 
-        // Bonus: Skriv ut tempot (BPM) ute till höger om det finns sparat!
-        const bpmValue = song.bpm || song.tempo; // Kollar båda för säkerhets skull
+        const bpmValue = song.bpm || song.tempo;
         if (bpmValue) {
           doc.setFontSize(10);
-          doc.setTextColor(100); // Grå text
+          doc.setTextColor(100);
           doc.text(`${bpmValue} BPM`, 190, y, { align: "right" });
           doc.setFontSize(14);
-          doc.setTextColor(0); // Tillbaka till svart
+          doc.setTextColor(0);
         }
 
-        y += 12; // Hoppa ner en rad
+        y += 12;
 
-        // Ny sida om vi når botten
         if (y > 280) {
           doc.addPage();
           y = 20;
@@ -3883,19 +3791,16 @@ list.innerHTML = '<option value="">Load song...</option>';
 
     doc.save(`Setlist_${setlist.name}.pdf`);
   }
-  // --- SETLIST LOGIK: HÄMTA ---
 
+  // --- SETLIST LOGIK: HÄMTA ---
   async fetchSharedSetlist() {
     if (!window.fb) {
       this.showCustomAlert("Firebase is not connected.");
       return;
     }
 
-    // Hämta koden och gör den till stora bokstäver
-    // Hämta koden och gör den till stora bokstäver
     const shareCode = this.setlistCodeInput.value.trim().toUpperCase();
 
-    // Tillåt alla koder som är 3 tecken eller längre
     if (!shareCode || shareCode.length < 3) {
       this.showCustomAlert(
         "Please enter a valid code (at least 3 characters)."
@@ -3907,7 +3812,7 @@ list.innerHTML = '<option value="">Load song...</option>';
     this.btnDownloadSetlist.disabled = true;
 
     try {
-      const { db, doc, getDoc } = window.fb; // Vi behöver getDoc för att hämta ETT specifikt dokument
+      const { db, doc, getDoc } = window.fb;
       const setlistRef = doc(db, "shared_setlists", shareCode);
       const docSnap = await getDoc(setlistRef);
 
@@ -3924,7 +3829,6 @@ list.innerHTML = '<option value="">Load song...</option>';
         return;
       }
 
-      // Nu gör vi exakt samma sak som när vi importerar JSON!
       const projects =
         JSON.parse(
           localStorage.getItem(StableChordEditor.STORAGE_KEYS.PROJECTS)
@@ -3937,13 +3841,9 @@ list.innerHTML = '<option value="">Load song...</option>';
       let newCount = 0;
       let updateCount = 0;
 
-      // Lista ut namnen på låtarna som kommer in
       const newTitles = songsArray.map((p) => p.title).filter((t) => t);
-
-      // Ta bort de nya namnen från den gamla ordningen så vi kan flytta dem till botten
       order = order.filter((title) => !newTitles.includes(title));
 
-      // Spara låtarna!
       for (const song of songsArray) {
         if (song && song.title) {
           if (projects[song.title]) {
@@ -3955,10 +3855,8 @@ list.innerHTML = '<option value="">Load song...</option>';
         }
       }
 
-      // Lägg in de nya låtarna längst ner i listan
       order.push(...newTitles);
 
-      // Uppdatera LocalStorage
       localStorage.setItem(
         StableChordEditor.STORAGE_KEYS.PROJECTS,
         JSON.stringify(projects)
@@ -3968,38 +3866,23 @@ list.innerHTML = '<option value="">Load song...</option>';
         JSON.stringify(order)
       );
 
-      // Uppdatera listan i menyn
       this.updateProjectList();
 
-      // Om bandmedlemmen är inloggad, skickar vi upp låtarna till deras egen Firebase!
-      //if (window.fb.auth.currentUser) {
-      //  this.syncAllLocalToCloud(); // Använder funktionen vi byggde tidigare!
-      //}
-
-      this.showCustomAlert(
-        `Downloaded ${newCount} new songs and updated ${updateCount} existing ones from the setlist created by ${
-          setlistData.createdBy || "unknown"
-        }.`
-      );
-
-      // Stäng rutan och töm fältet
       this.setlistCodeInput.value = "";
       document
         .getElementById("fetch-setlist-modal")
         .classList.remove("visible");
 
-      // --- NYTT: GÅ IN I GIG LÄGE! ---
-      this.activeSetlist = newTitles; // Sätt appen i Gig-läge med de nya låtarna
-      if (this.btnExitSetlist) this.btnExitSetlist.classList.remove("hidden"); // Visa Avsluta-knappen
+      this.activeSetlist = newTitles;
+      if (this.btnExitSetlist) this.btnExitSetlist.classList.remove("hidden");
       this.hamburgerBtn.classList.add("hidden");
 
-      this.updateProjectList(); // Ladda om menyn (som nu bara kommer visa setlisten)
+      this.updateProjectList();
 
       this.showCustomAlert(
         `GIG-MODE ACTIVATED!\nDownloaded ${newCount} new songs and updated ${updateCount} current ones.\nYou now only see the setlist songs in the menu.`
       );
 
-      // Ladda den första låten i setlisten direkt på skärmen
       if (songsArray.length > 0) {
         this.loadProject(songsArray[0].title);
       }
@@ -4015,7 +3898,6 @@ list.innerHTML = '<option value="">Load song...</option>';
   importJsonFromFile(file) {
     if (!file) return;
 
-    // --- NYTT: Stäng Backup-menyn direkt när en fil har valts! ---
     this.backupModal.classList.remove("visible");
 
     const reader = new FileReader();
@@ -4067,7 +3949,6 @@ list.innerHTML = '<option value="">Load song...</option>';
       JSON.stringify(order)
     );
 
-    // Spara till molnet
     if (window.fb && window.fb.auth.currentUser) {
       try {
         const uid = window.fb.auth.currentUser.uid;
@@ -4082,7 +3963,7 @@ list.innerHTML = '<option value="">Load song...</option>';
       }
     }
 
-    this.updateProjectList(this.titleInput.value); // ← behåll aktiv låt markerad
+    this.updateProjectList(this.titleInput.value);
     this.showCustomAlert(
       `"${data.title}" ${isOverwrite ? "updated" : "imported"}.${
         window.fb?.auth?.currentUser ? " Synced to cloud!" : ""
@@ -4090,7 +3971,6 @@ list.innerHTML = '<option value="">Load song...</option>';
     );
   }
 
-  // --- UPPDATERAD IMPORT: Tvinga filens ordning ---
   async importMultipleProjects(projectsArray) {
     const projects =
       JSON.parse(
@@ -4104,8 +3984,6 @@ list.innerHTML = '<option value="">Load song...</option>';
       overwrittenCount = 0;
 
     const newTitles = projectsArray.map((p) => p.title).filter((t) => t);
-
-    // Ta bara bort titlar som faktiskt ska skrivas över — inte alla
     order = order.filter((title) => !newTitles.includes(title));
 
     const isCloudConnected = window.fb && window.fb.auth.currentUser;
@@ -4117,7 +3995,6 @@ list.innerHTML = '<option value="">Load song...</option>';
       setDoc = window.fb.setDoc;
     }
 
-    // *** PAUSA orderListener under importen så den inte skriver över ordningen ***
     if (this.orderListener) {
       this.orderListener();
       this.orderListener = null;
@@ -4158,7 +4035,6 @@ list.innerHTML = '<option value="">Load song...</option>';
       JSON.stringify(order)
     );
 
-    // Synka ordningen till molnet INNAN vi startar om lyssnarna
     if (isCloudConnected) {
       await this.syncOrderToCloud(order);
     }
@@ -4172,7 +4048,6 @@ list.innerHTML = '<option value="">Load song...</option>';
 
     if (projectsArray.length > 0) this.loadProject(projectsArray[0].title);
 
-    // *** Starta om lyssnarna nu när allt är sparat ***
     this.fetchSongsFromCloud();
   }
 
@@ -4368,11 +4243,12 @@ list.innerHTML = '<option value="">Load song...</option>';
 
     return result;
   }
+
   // ==========================================
   // --- BAND & GRUPP LOGIK ---
   // ==========================================
 
-async checkUserBand(uid) {
+  async checkUserBand(uid) {
     try {
       const { db, doc, getDoc } = window.fb;
       const userRef = doc(db, "users", uid);
@@ -4381,44 +4257,50 @@ async checkUserBand(uid) {
       if (userSnap.exists()) {
         const data = userSnap.data();
 
-        // Hämta listan på alla band du är med i (eller en tom lista om du är ny)
         this.myBands = data.myBands || [];
-        // Säkerhetsnät: aktivt band ska alltid finnas i listan
-if (
-  data.currentBandId &&
-  !this.myBands.find((b) => b.id === data.currentBandId)
-) {
-  this.myBands.push({
-    id: data.currentBandId,
-    name: data.bandName || "Mitt Band",
-  });
-}
-
-// Hämta även band där du redan är medlem i databasen
-try {
-  const { collection, getDocs, query, where } = window.fb;
-  const snap = await getDocs(
-    query(collection(db, "bands"), where("members", "array-contains", uid))
-  );
-  snap.forEach((d) => {
-    if (!this.myBands.find((b) => b.id === d.id)) {
-      this.myBands.push({ id: d.id, name: d.data().name || "Mitt Band" });
-    }
-  });
-} catch (e) {
-  console.warn("Kunde inte lista band via members:", e);
-}
-        // --- NYTT: FÖRHINDRA LÄCKAGE MELLAN ENHETER ---
-        const incomingBandId = data.currentBandId || "solo"; // "solo" om man inte har något band
-        const localSavedBandId = localStorage.getItem(StableChordEditor.STORAGE_KEYS.LAST_BAND_ID);
-
-        // Om bandet har ändrats på en annan enhet, rensa det gamla lokala minnet!
-        if (localSavedBandId !== incomingBandId) {
-            localStorage.removeItem(StableChordEditor.STORAGE_KEYS.PROJECTS);
-            localStorage.removeItem(StableChordEditor.STORAGE_KEYS.PROJECT_ORDER);
-            localStorage.setItem(StableChordEditor.STORAGE_KEYS.LAST_BAND_ID, incomingBandId);
+        if (
+          data.currentBandId &&
+          !this.myBands.find((b) => b.id === data.currentBandId)
+        ) {
+          this.myBands.push({
+            id: data.currentBandId,
+            name: data.bandName || "Mitt Band",
+          });
         }
-        // ----------------------------------------------
+
+        try {
+          const { collection, getDocs, query, where } = window.fb;
+          const snap = await getDocs(
+            query(
+              collection(db, "bands"),
+              where("members", "array-contains", uid)
+            )
+          );
+          snap.forEach((d) => {
+            if (!this.myBands.find((b) => b.id === d.id)) {
+              this.myBands.push({
+                id: d.id,
+                name: d.data().name || "Mitt Band",
+              });
+            }
+          });
+        } catch (e) {
+          console.warn("Kunde inte lista band via members:", e);
+        }
+
+        const incomingBandId = data.currentBandId || "solo";
+        const localSavedBandId = localStorage.getItem(
+          StableChordEditor.STORAGE_KEYS.LAST_BAND_ID
+        );
+
+        if (localSavedBandId !== incomingBandId) {
+          localStorage.removeItem(StableChordEditor.STORAGE_KEYS.PROJECTS);
+          localStorage.removeItem(StableChordEditor.STORAGE_KEYS.PROJECT_ORDER);
+          localStorage.setItem(
+            StableChordEditor.STORAGE_KEYS.LAST_BAND_ID,
+            incomingBandId
+          );
+        }
 
         if (data.currentBandId) {
           this.currentBandId = data.currentBandId;
@@ -4448,7 +4330,6 @@ try {
       );
     }
 
-    // --- NYTT: Stäng modalen omedelbart så den inte ligger i bakgrunden! ---
     this.bandModal.classList.remove("visible");
 
     const bandName = prompt("What should the band be called?");
@@ -4459,27 +4340,24 @@ try {
     const { db, doc, setDoc } = window.fb;
 
     try {
-      // 1. Skapa bandet i databasen
       await setDoc(
         doc(db, "bands", bandCode),
         { name: bandName, members: [uid] },
         { merge: true }
       );
 
-      // 2. Lägg till bandet i din lokala lista så att det syns i menyn
       this.myBands = this.myBands || [];
       this.myBands.push({ id: bandCode, name: bandName });
 
-      // 3. Uppdatera din profil
       await setDoc(
-  doc(db, "users", uid),
-  {
-    currentBandId: bandCode,
-    bandName: bandName,
-    myBands: window.fb.arrayUnion({ id: bandCode, name: bandName }),
-  },
-  { merge: true }
-);
+        doc(db, "users", uid),
+        {
+          currentBandId: bandCode,
+          bandName: bandName,
+          myBands: window.fb.arrayUnion({ id: bandCode, name: bandName }),
+        },
+        { merge: true }
+      );
 
       this.currentBandId = bandCode;
       this.currentBandName = bandName;
@@ -4507,7 +4385,6 @@ try {
       );
     }
 
-    // --- NYTT: Stäng modalen omedelbart! ---
     this.bandModal.classList.remove("visible");
 
     const code = prompt("Enter the band's invite code:")?.toUpperCase();
@@ -4528,21 +4405,21 @@ try {
           members.push(uid);
           await setDoc(bandRef, { members: members }, { merge: true });
         }
-        // Lägg till bandet i din lokala lista INNAN du sparar
+
         this.myBands = this.myBands || [];
         if (!this.myBands.find((b) => b.id === code)) {
           this.myBands.push({ id: code, name: bandData.name });
         }
 
-       await setDoc(
-  doc(db, "users", uid),
-  {
-    currentBandId: code,
-    bandName: bandData.name,
-    myBands: window.fb.arrayUnion({ id: code, name: bandData.name }),
-  },
-  { merge: true }
-);
+        await setDoc(
+          doc(db, "users", uid),
+          {
+            currentBandId: code,
+            bandName: bandData.name,
+            myBands: window.fb.arrayUnion({ id: code, name: bandData.name }),
+          },
+          { merge: true }
+        );
 
         this.currentBandId = code;
         this.currentBandName = bandData.name;
@@ -4572,40 +4449,33 @@ try {
 
     const uid = window.fb.auth.currentUser.uid;
     const { db, doc, setDoc } = window.fb;
-const bandIdToLeave = this.currentBandId;
+    const bandIdToLeave = this.currentBandId;
 
-// Ta bort det aktiva bandet från listan
-this.myBands = (this.myBands || []).filter(
-  (b) => b.id !== bandIdToLeave
-);
+    this.myBands = (this.myBands || []).filter((b) => b.id !== bandIdToLeave);
 
-// Fall tillbaka på ett annat band, eller gå till Solo-läge (null)
-let nextBandId = null;
-let nextBandName = null;
-if (this.myBands.length > 0) {
-  nextBandId = this.myBands[0].id;
-  nextBandName = this.myBands[0].name;
-}
+    let nextBandId = null;
+    let nextBandName = null;
+    if (this.myBands.length > 0) {
+      nextBandId = this.myBands[0].id;
+      nextBandName = this.myBands[0].name;
+    }
 
-try {
-  // 1. Ta bort dig ur bandets members-lista
-  await setDoc(
-    doc(db, "bands", bandIdToLeave),
-    { members: window.fb.arrayRemove(uid) },
-    { merge: true }
-  );
+    try {
+      await setDoc(
+        doc(db, "bands", bandIdToLeave),
+        { members: window.fb.arrayRemove(uid) },
+        { merge: true }
+      );
 
-  // 2. Uppdatera din egen profil (som tidigare)
-  await setDoc(
-    doc(db, "users", uid),
-    {
-      currentBandId: nextBandId,
-      bandName: nextBandName,
-      myBands: this.myBands,
-    },
-    { merge: true }
-  ); 
-  // .. resten av din kod i leaveBand() ...
+      await setDoc(
+        doc(db, "users", uid),
+        {
+          currentBandId: nextBandId,
+          bandName: nextBandName,
+          myBands: this.myBands,
+        },
+        { merge: true }
+      );
 
       this.currentBandId = nextBandId;
       this.currentBandName = nextBandName;
@@ -4631,11 +4501,10 @@ try {
       console.error(e);
     }
   }
+
   async switchBand(bandId, bandName) {
-    // 1. Prevent unnecessary switch if we're already in this band
     if (this.currentBandId === bandId) return;
 
-    // 2. Safety check: Prevent crash if user is not logged in
     const user = window.fb?.auth?.currentUser;
     if (!user) {
       console.warn("No user logged in. Cannot switch library.");
@@ -4646,7 +4515,6 @@ try {
     const uid = user.uid;
     const { db, doc, setDoc } = window.fb;
 
-    // 3. Force values to 'null' if missing (for Solo mode)
     const safeBandId = bandId || null;
     const safeBandName = bandName || null;
 
@@ -4662,7 +4530,6 @@ try {
       this.updateBandUI();
       this.bandModal.classList.remove("visible");
 
-      // Show confirmation — sync starts when user clicks OK
       const displayName = safeBandName
         ? `"${safeBandName}"`
         : "Personal Library (Solo)";
@@ -4679,7 +4546,6 @@ try {
         };
       });
 
-      // User clicked OK — now we sync
       localStorage.removeItem(StableChordEditor.STORAGE_KEYS.PROJECTS);
       localStorage.removeItem(StableChordEditor.STORAGE_KEYS.PROJECT_ORDER);
       this.titleInput.value = "";
@@ -4709,7 +4575,6 @@ try {
 
     let bandsHtml = `<div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; max-height: 250px; overflow-y: auto; padding-right: 5px;">`;
 
-    // --- 1. SOLO LÄGET ---
     const isSoloActive = !this.currentBandId;
     bandsHtml += `
       <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border: ${
@@ -4728,7 +4593,6 @@ try {
       </div>
     `;
 
-    // --- 2. LOOPA IGENOM BANDEN ---
     const bandsList = this.myBands || [];
     bandsList.forEach((b) => {
       const isActive = b.id === this.currentBandId;
@@ -4755,10 +4619,8 @@ try {
       `;
     });
 
-    // --- STÄNG WRAPPERN (En enda gång!) ---
     bandsHtml += `</div>`;
 
-    // --- RITA UT RUTA OCH KNAPPAR ---
     modalBox.innerHTML = `
       <h3 style="margin-top: 0">Band Settings</h3>
       
@@ -4778,7 +4640,6 @@ try {
       </div>
     `;
 
-    // Koppla funktionerna
     document.getElementById("btn-band-create").onclick = () =>
       this.createBand();
     document.getElementById("btn-band-join").onclick = () => this.joinBand();

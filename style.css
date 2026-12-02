@@ -1531,3 +1531,135 @@ body.dark-mode .status-dot.online {
   -webkit-touch-callout: none !important; 
   -webkit-tap-highlight-color: transparent !important; /* <-- NY: Tar bort den blå rutan som blinkar vid touch! */
 }
+/* --- RÖSTFÄRGNING (TAP-TO-COLOR) --- */
+#floating-color-btn {
+  position: fixed;
+  bottom: 74px; /* 10px ovanför #floating-live-btn */
+  right: 20px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--primary);
+  background-color: var(--surface);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  z-index: 100;
+  transition: all 0.2s ease;
+}
+
+#floating-color-btn:hover {
+  background-color: var(--primary);
+  color: var(--button-text-light);
+}
+
+body.dark-mode #floating-color-btn {
+  background-color: var(--surface);
+  border-color: #ffffff;
+  color: #ffffff;
+}
+
+body.dark-mode #floating-color-btn:hover {
+  background-color: #ffffff;
+  color: #000000;
+}
+
+/* Dölj knappen i Live-läge, Edit-läge och när paletten redan är öppen */
+body.scroll-mode-active #floating-color-btn,
+body.edit-mode-on #floating-color-btn,
+body.color-mode-active #floating-color-btn {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Svävande färgpalett längst ner */
+#vocal-color-palette {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 30px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  z-index: 3000;
+  transition: all 0.2s ease;
+}
+
+#vocal-color-palette.is-hidden {
+  opacity: 0;
+  transform: translate(-50%, 20px);
+  pointer-events: none;
+}
+
+.color-swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+  padding: 0;
+}
+
+.color-swatch[data-color="r"] { background-color: #e5484d; }
+.color-swatch[data-color="p"] { background-color: #a855f7; }
+.color-swatch[data-color="b"] { background-color: #3b82f6; }
+
+.color-swatch.color-eraser {
+  background-color: var(--bg);
+  color: var(--text-color);
+  border: 1px solid var(--border);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.color-swatch.is-selected {
+  transform: scale(1.18);
+  border-color: var(--text-color);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.palette-divider {
+  width: 1px;
+  height: 22px;
+  background-color: var(--border);
+}
+
+#btn-color-done {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background-color: var(--success-bg);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 15px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Markera att rader är klickbara i färgläget */
+body.color-mode-active #editor .block-content > div {
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+/* Färgklasser för rader (Light Mode) */
+.vocal-r { color: #c62828; border-left: 3px solid #e5484d; padding-left: 8px; }
+.vocal-p { color: #7e22ce; border-left: 3px solid #a855f7; padding-left: 8px; }
+.vocal-b { color: #1d4ed8; border-left: 3px solid #3b82f6; padding-left: 8px; }
+
+/* Mjukare pastelltoner i Dark Mode så gula ackord fortsatt syns tydligt */
+body.dark-mode .vocal-r { color: #ff8a8a; border-left-color: #ff6b6b; }
+body.dark-mode .vocal-p { color: #d8a6ff; border-left-color: #c084fc; }
+body.dark-mode .vocal-b { color: #8ec5ff; border-left-color: #60a5fa; }
